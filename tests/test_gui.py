@@ -105,3 +105,78 @@ def test_gui_apply_writes_override_and_reports_success(lab, monkeypatch):
         assert lab.candidates(("ㄇㄚ˙",)).menu[0] == "嗎"
     finally:
         window.close()
+
+
+def test_search_keeps_chewing_preedit_and_english_typing(lab, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    qt = pytest.importorskip("PySide6.QtWidgets")
+    core = pytest.importorskip("PySide6.QtCore")
+    gui = pytest.importorskip("PySide6.QtGui")
+    qt_test = pytest.importorskip("PySide6.QtTest")
+    from chewing_tweaker.gui import window
+
+    monkeypatch.setattr(window, "standard_chewing_keyboard", lambda: True)
+    app = qt.QApplication.instance() or qt.QApplication([])
+    instance = window.Window("zh-TW", lab.env.user)
+    instance.service = lab
+    field = instance.search_text
+    instance.show()
+    field.setFocus()
+    app.processEvents()
+    try:
+        qt_test.QTest.keyClicks(field, "a87 English")
+        assert field.text() == "a87 English"
+        field.clear()
+
+        app.sendEvent(field, gui.QInputMethodEvent("ㄇ", []))
+        assert not field.inputMethodQuery(core.Qt.InputMethodQuery.ImEnabled)
+        qt_test.QTest.keyClicks(field, "87")
+        assert field.text() == "ㄇㄚ˙"
+        assert field.inputMethodQuery(core.Qt.InputMethodQuery.ImEnabled)
+        qt_test.QTest.keyClick(field, core.Qt.Key.Key_Return)
+
+        deadline = time.monotonic() + 10
+        while instance.busy and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        assert not instance.busy
+        assert {instance.table.item(i, 0).text() for i in range(instance.table.rowCount())} == {"嗎", "嘛"}
+    finally:
+        instance.close()
+
+
+def test_search_field_handles_multiple_syllables_and_normal_commits(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    qt = pytest.importorskip("PySide6.QtWidgets")
+    core = pytest.importorskip("PySide6.QtCore")
+    gui = pytest.importorskip("PySide6.QtGui")
+    qt_test = pytest.importorskip("PySide6.QtTest")
+    from chewing_tweaker.gui.search_field import SearchField
+
+    app = qt.QApplication.instance() or qt.QApplication([])
+    field = SearchField(True)
+    field.show()
+    app.processEvents()
+
+    def preedit(text):
+        app.sendEvent(field, gui.QInputMethodEvent(text, []))
+
+    try:
+        preedit("ㄋ")
+        qt_test.QTest.keyClicks(field, "u3")
+        preedit("ㄏ")
+        qt_test.QTest.keyClicks(field, "cl")
+        qt_test.QTest.keyClick(field, core.Qt.Key.Key_Backspace)
+        qt_test.QTest.keyClicks(field, "l ")
+        assert field.text() == "ㄋㄧˇ ㄏㄠ"
+
+        preedit("ㄇ")
+        qt_test.QTest.keyClick(field, core.Qt.Key.Key_Escape)
+        assert field.text() == "ㄋㄧˇ ㄏㄠ"
+        field.selectAll()
+        commit = gui.QInputMethodEvent()
+        commit.setCommitString("英文")
+        app.sendEvent(field, commit)
+        assert field.text() == "英文"
+    finally:
+        field.close()

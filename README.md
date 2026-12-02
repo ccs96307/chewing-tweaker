@@ -41,6 +41,11 @@ chewing-tweaker candidates --phonetic 'ㄇㄚ˙' --sort both
 frequency. Use spaces between syllables. For a neutral tone, both `ㄇㄚ˙`
 and `˙ㄇㄚ` are accepted. Exported text can contain private vocabulary.
 
+With IBus Chewing's standard keyboard, the GUI search field keeps typed
+Bopomofo directly. Finish a syllable with its tone key, or use Space for
+first tone, then press Enter to search. English-mode keys continue to
+enter Latin text.
+
 ## Preview, apply and restore
 
 ```sh

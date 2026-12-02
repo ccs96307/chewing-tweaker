@@ -2,11 +2,12 @@
 
 from functools import partial
 import logging
+import os
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRunnable, QSettings, QSize, Qt, QThreadPool, Signal, Slot
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView,
-    QDialogButtonBox, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
+    QDialogButtonBox, QInputDialog, QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
     QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -17,6 +18,7 @@ from ..ibus import RestartError
 from ..i18n import error_text, translate
 from ..libchewing import Engine
 from ..service import Service
+from .search_field import SearchField, standard_chewing_keyboard
 
 FONT_MIN = 8
 FONT_MAX = 28
@@ -144,7 +146,7 @@ class Window(QMainWindow):
         left.addWidget(heading(t("Dictionaries", "辭典"), "section"))
 
         lookup = QHBoxLayout()
-        self.search_text = QLineEdit()
+        self.search_text = SearchField(standard_chewing_keyboard())
         self.search_text.setPlaceholderText(t("Enter a phrase or Bopomofo", "輸入字詞或注音"))
         self.search_text.returnPressed.connect(self.search)
         self.search_button = button(t("Search", "搜尋"), self.search, primary=True)
@@ -310,6 +312,7 @@ class Window(QMainWindow):
         self.apply_button.setEnabled(not self.busy and self.pending is not None)
 
     def search(self):
+        self.search_text.finish_input()
         query = self.search_text.text().strip()
         if not query or self.busy:
             return
@@ -499,6 +502,8 @@ class Window(QMainWindow):
 
 
 def launch(lang, path=None):
+    # Let Qt process IBus key replies in order before the search field takes over a syllable.
+    os.environ.setdefault("IBUS_ENABLE_SYNC_MODE", "1")
     app = QApplication([])
     window = Window(lang, path)
     window.show()
