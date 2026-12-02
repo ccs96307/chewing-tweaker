@@ -30,6 +30,7 @@ class SearchField(QLineEdit):
         super().__init__()
         self.direct_bopomofo = direct_bopomofo
         self.syllable = ""
+        self.accept_pending_preedit = False
 
     def inputMethodQuery(self, query):
         if query == Qt.InputMethodQuery.ImEnabled and self.syllable:
@@ -38,21 +39,29 @@ class SearchField(QLineEdit):
 
     def inputMethodEvent(self, event):
         preedit = event.preeditString()
+        phonetic = (preedit and preedit[0] in BOPOMOFO and SYLLABLE.fullmatch(preedit)
+                    and not event.commitString())
         if self.syllable:
-            # Reset can emit a final preedit update for the old native composition.
+            # Key replies queued before Reset can contain more of this syllable.
+            if self.accept_pending_preedit and phonetic:
+                self.syllable = preedit
+                if preedit[-1] in TONES:
+                    self.finish_input()
+                else:
+                    self.show_syllable()
             event.accept()
             return
-        if (not self.direct_bopomofo or event.commitString() or not preedit
-                or not SYLLABLE.fullmatch(preedit) or preedit[0] not in BOPOMOFO):
+        if not self.direct_bopomofo or not phonetic:
             super().inputMethodEvent(event)
             return
 
         # The first phonetic preedit distinguishes Chinese-mode input from
         # ordinary Latin keys. Take over this syllable before Chewing sees its tone.
         self.syllable = preedit
+        self.accept_pending_preedit = True
         method = QGuiApplication.inputMethod()
-        method.reset()
         method.update(Qt.InputMethodQuery.ImEnabled)
+        method.reset()
         if preedit[-1] in TONES:
             self.finish_input()
         else:
@@ -68,6 +77,7 @@ class SearchField(QLineEdit):
             return
         text = self.syllable + tone
         self.syllable = ""
+        self.accept_pending_preedit = False
         event = QInputMethodEvent()
         if not discard:
             # Qt uses UTF-16 offsets even when Python strings contain supplementary characters.
@@ -87,6 +97,7 @@ class SearchField(QLineEdit):
         if not self.syllable:
             super().keyPressEvent(event)
             return
+        self.accept_pending_preedit = False
         key = event.key()
         if key == Qt.Key.Key_Escape:
             self.finish_input(discard=True)

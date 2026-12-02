@@ -163,7 +163,9 @@ def test_search_field_handles_multiple_syllables_and_normal_commits(monkeypatch)
 
     try:
         preedit("ㄋ")
-        qt_test.QTest.keyClicks(field, "u3")
+        preedit("ㄋㄧ")
+        preedit("")
+        qt_test.QTest.keyClicks(field, "3")
         preedit("ㄏ")
         qt_test.QTest.keyClicks(field, "cl")
         qt_test.QTest.keyClick(field, core.Qt.Key.Key_Backspace)
