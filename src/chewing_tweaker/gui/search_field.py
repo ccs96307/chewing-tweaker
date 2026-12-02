@@ -1,5 +1,6 @@
 """Preserve Chewing phonetic input in the dictionary search field."""
 
+import os
 import subprocess
 
 from PySide6.QtCore import Qt
@@ -12,6 +13,18 @@ from ..libchewing import KEYS
 SYMBOLS_BY_KEY = {key: symbol for symbol, key in KEYS.items()}
 GROUPS = (BOPOMOFO[:21], BOPOMOFO[21:24], BOPOMOFO[24:])
 PHONETIC = BOPOMOFO + TONES
+
+
+def configure_qt_input_method():
+    # The compositor input context can consume the tone key before Qt sees it.
+    # When the session offers IBus, prefer its Qt plugin in this process only.
+    modules = os.environ.get("QT_IM_MODULES", "").split(";")
+    if "wayland" in modules and "ibus" in modules:
+        wayland, ibus = modules.index("wayland"), modules.index("ibus")
+        if ibus == wayland + 1:
+            modules[wayland], modules[ibus] = modules[ibus], modules[wayland]
+            os.environ["QT_IM_MODULES"] = ";".join(modules)
+    os.environ.setdefault("IBUS_ENABLE_SYNC_MODE", "1")
 
 
 def standard_chewing_keyboard() -> bool:

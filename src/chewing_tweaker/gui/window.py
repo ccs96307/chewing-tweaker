@@ -2,7 +2,6 @@
 
 from functools import partial
 import logging
-import os
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRunnable, QSettings, QSize, Qt, QThreadPool, Signal, Slot
 from PySide6.QtWidgets import (
@@ -18,7 +17,7 @@ from ..ibus import RestartError
 from ..i18n import error_text, translate
 from ..libchewing import Engine
 from ..service import Service
-from .search_field import SearchField, standard_chewing_keyboard
+from .search_field import SearchField, configure_qt_input_method, standard_chewing_keyboard
 
 FONT_MIN = 8
 FONT_MAX = 28
@@ -502,8 +501,7 @@ class Window(QMainWindow):
 
 
 def launch(lang, path=None):
-    # Let Qt process IBus key replies in order before the search field takes over a syllable.
-    os.environ.setdefault("IBUS_ENABLE_SYNC_MODE", "1")
+    configure_qt_input_method()
     app = QApplication([])
     window = Window(lang, path)
     window.show()

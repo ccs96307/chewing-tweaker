@@ -40,6 +40,10 @@
   Failed restarts report any saved backup ID separately from the failure.
 - Both interfaces require explicit confirmation when applying a plan.
   The GUI stores font size in per-user Qt settings independently of dictionaries.
+- The search field starts direct phonetic entry only after an IBus Chewing
+  preedit supplies Bopomofo. On Wayland sessions listing `wayland;ibus`, the
+  launcher prefers Qt's IBus plugin for this process so the field can receive
+  the tone key when it takes over the syllable.
 
 ## Development
 

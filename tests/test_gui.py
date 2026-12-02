@@ -182,3 +182,45 @@ def test_search_field_handles_multiple_syllables_and_normal_commits(monkeypatch)
         assert field.text() == "英文"
     finally:
         field.close()
+
+
+@pytest.mark.parametrize(("key", "expected"), [
+    (" ", "ㄇㄚ"), ("6", "ㄇㄚˊ"), ("3", "ㄇㄚˇ"),
+    ("4", "ㄇㄚˋ"), ("7", "ㄇㄚ˙"),
+])
+def test_search_field_preserves_every_tone(key, expected, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    qt = pytest.importorskip("PySide6.QtWidgets")
+    gui = pytest.importorskip("PySide6.QtGui")
+    qt_test = pytest.importorskip("PySide6.QtTest")
+    from chewing_tweaker.gui.search_field import SearchField
+
+    app = qt.QApplication.instance() or qt.QApplication([])
+    field = SearchField(True)
+    try:
+        app.sendEvent(field, gui.QInputMethodEvent("ㄇ", []))
+        qt_test.QTest.keyClicks(field, "8" + key)
+        assert field.text() == expected
+        assert not field.syllable
+    finally:
+        field.close()
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ("wayland;ibus", "ibus;wayland"),
+    ("custom;wayland;ibus;compose", "custom;ibus;wayland;compose"),
+    ("ibus;wayland", "ibus;wayland"),
+    ("wayland;fcitx", "wayland;fcitx"),
+    ("wayland;fcitx;ibus", "wayland;fcitx;ibus"),
+])
+def test_qt_ibus_preferred_when_configured(before, after, monkeypatch):
+    import os
+
+    pytest.importorskip("PySide6.QtWidgets")
+    from chewing_tweaker.gui.search_field import configure_qt_input_method
+
+    monkeypatch.setenv("QT_IM_MODULES", before)
+    monkeypatch.setenv("IBUS_ENABLE_SYNC_MODE", "0")
+    configure_qt_input_method()
+    assert os.environ["QT_IM_MODULES"] == after
+    assert os.environ["IBUS_ENABLE_SYNC_MODE"] == "0"
