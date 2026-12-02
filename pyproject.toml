@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chewing-tweaker"
+version = "0.1.0"
+description = "Inspect and safely customize Chewing dictionaries on Linux"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+classifiers = ["Operating System :: POSIX :: Linux", "Environment :: Console"]
+
+[project.optional-dependencies]
+gui = ["PySide6-Essentials>=6.7"]
+test = ["pytest>=8"]
+
+[project.scripts]
+chewing-tweaker = "chewing_tweaker.cli:main"
+chewing-tweaker-gui = "chewing_tweaker.gui:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
