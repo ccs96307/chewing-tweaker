@@ -56,14 +56,17 @@ class Environment:
 
 
 
-def engine_processes() -> list[str]:
+def engine_processes(proc: Path = Path("/proc")) -> list[str]:
     matches = []
-    for entry in Path("/proc").iterdir():
+    for entry in proc.iterdir():
         if not entry.name.isdecimal():
             continue
         name = ""
         try:
-            name = (entry / "comm").read_text().strip()
+            _, _, process = (entry / "stat").read_text(errors="replace").partition("(")
+            name, _, fields = process.rpartition(") ")
+            if not fields or fields[0] in "ZXx":
+                continue
             target = os.readlink(entry / "exe") if name.startswith("ibus-engine") else ""
         except OSError:
             # Linux truncates comm to 15 bytes. Keep matching IBus names even

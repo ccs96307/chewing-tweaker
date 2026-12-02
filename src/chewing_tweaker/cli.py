@@ -167,7 +167,7 @@ def run(args, t, lang) -> int:
         print()
         print(show_result(plan.after, t, prefix=t("After · ", "變更後 · ")))
     print(f"{t('Target', '目標')}  {plan.target}")
-    if plan.current.data == plan.replacement.data and plan.current.mode == plan.replacement.mode:
+    if not plan.changes_file:
         print(t("No change needed.", "無須變更。"))
         return 0
     if not args.apply:
@@ -191,7 +191,10 @@ def run(args, t, lang) -> int:
             print(t("Cancelled.", "已取消。"))
             return 1
     backup_id = service.apply(plan)
-    print(t("Applied. Reversal backup", "已套用。還原用備份"), backup_id)
+    if backup_id is None:
+        print(t("No change needed.", "無須變更。"))
+    else:
+        print(t("Applied. Reversal backup", "已套用。還原用備份"), backup_id)
     return 0
 
 

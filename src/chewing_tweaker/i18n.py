@@ -55,6 +55,7 @@ ERRORS = {
     "The input method engine is still running. The dictionary was not replaced.": "輸入法引擎仍在執行，辭典未被替換。",
     "Dictionary discovery changed since preview. Run the command again.": "預覽後發現不同的辭典來源，請重新執行。",
     "A dependent dictionary changed since preview. Run the command again.": "預覽後有相依辭典變更，請重新執行。",
+    "Candidate order changed during shutdown. Preview the change again.": "輸入法停止時候選順序已改變，請重新預覽。",
     "There is no dictionary to back up.": "沒有可備份的辭典。",
     "The requested dictionary does not exist.": "指定的辭典不存在。",
     "Use one written character per syllable, up to 11 syllables.": "每個字須對應一個音節，最多 11 個音節。",

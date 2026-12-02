@@ -31,7 +31,11 @@
 - `ibus.py` matches the affected Chewing process parent to the main PID
   of its systemd user IBus unit. The shared session lock serializes live
   edits across dictionary files. The tool waits for the stop command and
-  rechecks for active writers before replacement. It starts the unit and
+  allows a short grace period for Chewing to exit. Exited processes waiting
+  to be reaped are ignored. When shutdown writes a final learned dictionary,
+  a frequency edit preserves unrelated learning and a priority edit is
+  verified again against the final dictionary. Other source changes still
+  invalidate the preview. The tool starts the unit and
   restores the previously selected engine even if installation fails.
   Failed restarts report any saved backup ID separately from the failure.
 - Both interfaces require explicit confirmation when applying a plan.

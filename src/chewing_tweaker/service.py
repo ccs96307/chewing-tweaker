@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import time
 
 from .backup import History, Snapshot, snapshot, writable_target
 from .dictionary import (
@@ -24,6 +25,12 @@ class Plan:
     sources: dict[str, Path] | None = None
     before: Result | None = None
     after: Result | None = None
+    phonetic: tuple[str, ...] | None = None
+    frequency: Entry | None = None
+
+    @property
+    def changes_file(self) -> bool:
+        return (self.current.data, self.current.mode) != (self.replacement.data, self.replacement.mode)
 
 
 class Service:
@@ -50,6 +57,14 @@ class Service:
         if self._blocking_processes(path):
             raise TweakerError("The input method engine is still running. The dictionary was not replaced.")
 
+    def _wait_for_engine_exit(self, path: Path):
+        deadline = time.monotonic() + 2
+        while self._blocking_processes(path):
+            if time.monotonic() >= deadline:
+                self._guard(path)
+                return
+            time.sleep(0.05)
+
     def history(self, name: str) -> History:
         return History(self.target(name))
 
@@ -63,36 +78,74 @@ class Service:
             return history.save(current)
 
     def apply(self, plan: Plan) -> str | None:
-        if plan.current.data == plan.replacement.data and plan.current.mode == plan.replacement.mode:
+        if not plan.changes_file:
             return None
-
-        def verify_sources():
-            if plan.sources is not None and self.env.files() != plan.sources:
-                raise TweakerError("Dictionary discovery changed since preview. Run the command again.")
-            for path, expected in plan.dependencies.items():
-                if snapshot(path) != expected:
-                    raise TweakerError("A dependent dictionary changed since preview. Run the command again.")
-
-        def guard():
-            self._guard(plan.target)
-            verify_sources()
 
         history = History(plan.target)
 
-        def install():
-            return history.install(plan.current, plan.replacement, guard)
+        def install(current: Plan):
+            def guard():
+                self._guard(current.target)
+                self._verify_sources(current)
+
+            if not current.changes_file:
+                guard()
+                return None
+            return history.install(current.current, current.replacement, guard)
+
+        def install_after_shutdown():
+            self._wait_for_engine_exit(plan.target)
+            return install(self._refresh_after_shutdown(plan))
 
         if self.may_restart_ibus(plan.target):
             with history.session_locked():
                 processes = self._blocking_processes(plan.target)
                 if processes:
                     writable_target(plan.target)
-                    verify_sources()
+                    self._verify_sources(plan)
                     if snapshot(plan.target, editable=True) != plan.current:
                         raise TweakerError("The dictionary changed since preview. Run the command again.")
-                    return ManagedSession.for_processes(processes).save(install)
-                return install()
-        return install()
+                    return ManagedSession.for_processes(processes).save(install_after_shutdown)
+                return install(plan)
+        return install(plan)
+
+    def _verify_sources(self, plan: Plan, *, exclude_user: bool = False):
+        if plan.sources is not None and self.env.files() != plan.sources:
+            raise TweakerError("Dictionary discovery changed since preview. Run the command again.")
+        for path, expected in plan.dependencies.items():
+            if exclude_user and path == self.env.user:
+                continue
+            if snapshot(path) != expected:
+                raise TweakerError("A dependent dictionary changed since preview. Run the command again.")
+
+    def _refresh_after_shutdown(self, plan: Plan) -> Plan:
+        # A final checkpoint may replace the learned trie while the engine exits.
+        # Refresh only the approved edit against that trie, never a full restore.
+        current = snapshot(plan.target, editable=True)
+        if plan.frequency is not None and current != plan.current:
+            if current.data is None:
+                raise TweakerError("The dictionary changed since preview. Run the command again.")
+            word = plan.frequency
+            try:
+                refreshed = self.set_frequency(word.phrase, word.phonetic, word.frequency)
+            except TweakerError as error:
+                raise TweakerError("The dictionary changed since preview. Run the command again.") from error
+            if refreshed.current == current:
+                return refreshed
+            raise TweakerError("The dictionary changed since preview. Run the command again.")
+        if plan.phonetic is not None and current == plan.current:
+            previous_user = plan.dependencies[self.env.user]
+            active_user = snapshot(self.env.user)
+            if active_user != previous_user:
+                self._verify_sources(plan, exclude_user=True)
+                refreshed = self.prioritize(plan.after.preedit, plan.phonetic)
+                expected = plan.dependencies | {self.env.user: active_user}
+                if (refreshed.after != plan.after or refreshed.current != current
+                        or refreshed.sources != plan.sources
+                        or refreshed.dependencies != expected):
+                    raise TweakerError("Candidate order changed during shutdown. Preview the change again.")
+                return refreshed
+        return plan
 
     def restore(self, name: str, backup_id: str) -> Plan:
         require_tools()
@@ -163,7 +216,7 @@ class Service:
                     "dc:title": "我的詞庫", "dc:rights": "Unknown",
                     "dc:license": "Unknown", "dc:identifier": "0.0.0",
                 }, [word])
-                return Plan(target, current, Snapshot(build(document, root).read_bytes(), None), {})
+                return Plan(target, current, Snapshot(build(document, root).read_bytes(), None), {}, frequency=word)
             source = root / "original.dat"
             source.write_bytes(current.data)
             document = dump(source)
@@ -195,7 +248,7 @@ class Service:
                 rebuilt.records[key].tail != record.tail for key, record in original.records.items()
             ):
                 raise TweakerError("Round-trip validation found changed binary metadata.")
-            return Plan(target, current, Snapshot(output.read_bytes(), None, current.mode), {})
+            return Plan(target, current, Snapshot(output.read_bytes(), None, current.mode), {}, frequency=word)
 
     def _stage(self, root: Path):
         files = self.env.files()
@@ -265,7 +318,7 @@ class Service:
                 raise TweakerError("The override did not lead both composition and the default candidate menu.")
             dependencies.pop(target, None)
             return Plan(target, current, Snapshot(word_file.read_bytes(), None, current.mode),
-                        dependencies, sources, before, after)
+                        dependencies, sources, before, after, phonetic=phonetic)
 
 
 def first(result: Result, phrase: str) -> bool:

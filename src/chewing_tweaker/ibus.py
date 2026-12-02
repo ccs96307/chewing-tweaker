@@ -64,7 +64,7 @@ class ManagedSession:
             pass
         raise TweakerError(UNMANAGED)
 
-    def save(self, install) -> str:
+    def save(self, install) -> str | None:
         try:
             if command("ibus", "list-engine").returncode != 0:
                 raise TweakerError(STOP_FAILED)

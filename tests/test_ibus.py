@@ -15,10 +15,18 @@ def managed_ibus(lab, monkeypatch):
     monkeypatch.setenv("CHEWING_USER_PATH", str(lab.env.user.parent))
     service = Service(Environment.detect(lab.env.user, lab.env.paths[-1]))
     state = {"running": True, "engine": "chewing", "events": [],
-             "on_stop": lambda: None, "stop_fails": False, "restart_fails": False}
-    monkeypatch.setattr("chewing_tweaker.service.engine_processes", lambda: (
-        ["ibus-engine-che (PID 123)"] if state["running"] else []
-    ))
+             "on_stop": lambda: None, "stop_fails": False, "restart_fails": False,
+             "retiring_checks": 0}
+
+    def processes():
+        if state["running"]:
+            return ["ibus-engine-che (PID 123)"]
+        if state["retiring_checks"]:
+            state["retiring_checks"] -= 1
+            return ["ibus-engine-che (PID 123)"]
+        return []
+
+    monkeypatch.setattr("chewing_tweaker.service.engine_processes", processes)
     monkeypatch.setattr("chewing_tweaker.ibus.engine_parent", lambda process: 10)
 
     def command(*args, timeout=5):
@@ -109,3 +117,66 @@ def test_stop_failure_blocks_write_and_attempts_recovery(managed_ibus):
     assert not service.history("user").list()
     assert state["events"] == ["stop failed", "start", "restored chewing"]
     assert state["running"] and state["engine"] == "chewing"
+
+
+def test_priority_survives_a_final_learning_checkpoint(managed_ibus):
+    service, state = managed_ibus
+    plan = service.prioritize("嗎", MA)
+    learned = service.set_frequency("慕", ("ㄇㄨˋ",), 600).replacement.data
+    state["on_stop"] = lambda: service.env.user.write_bytes(learned)
+    backup = service.apply(plan)
+    assert service.history("word").load(backup).data is None
+    assert service.env.user.read_bytes() == learned
+    result = service.candidates(MA)
+    assert result.preedit == result.committed == result.menu[0] == "嗎"
+    assert state["events"] == ["stopped", "start", "restored chewing"]
+
+
+def test_save_waits_for_the_engine_to_finish_exiting(managed_ibus):
+    service, state = managed_ibus
+    plan = service.prioritize("嗎", MA)
+
+    def retire():
+        state["retiring_checks"] = 2
+
+    state["on_stop"] = retire
+    assert service.apply(plan) in service.history("word").list()
+    assert state["retiring_checks"] == 0
+    assert state["running"]
+
+
+def test_frequency_save_preserves_final_learning(managed_ibus):
+    service, state = managed_ibus
+    plan = service.set_frequency("嗎", MA, 400)
+    learned = service.set_frequency("慕", ("ㄇㄨˋ",), 600).replacement.data
+    state["on_stop"] = lambda: service.env.user.write_bytes(learned)
+    backup = service.apply(plan)
+    assert service.history("user").load(backup).data == learned
+    assert service.search("嗎", MA)[("嗎", MA)]["user"] == 400
+    assert service.search("慕", ("ㄇㄨˋ",))[("慕", ("ㄇㄨˋ",))]["user"] == 600
+    assert state["running"]
+
+
+def test_priority_stops_if_shutdown_changes_the_verified_result(managed_ibus):
+    service, state = managed_ibus
+    plan = service.prioritize("嗎", MA)
+    learned = service.set_frequency("嗎", MA, 10).replacement.data
+    state["on_stop"] = lambda: service.env.user.write_bytes(learned)
+    with pytest.raises(TweakerError, match="did not lead both"):
+        service.apply(plan)
+    assert not service.env.override.exists()
+    assert service.env.user.read_bytes() == learned
+    assert state["running"]
+
+
+def test_dead_process_is_not_an_active_writer(tmp_path):
+    import sys
+
+    from chewing_tweaker.environment import engine_processes
+
+    for pid, state in ((123, "Z"), (124, "S")):
+        path = tmp_path / str(pid)
+        path.mkdir()
+        (path / "stat").write_text(f"{pid} (ibus-engine-che) {state} 10 0 0\n")
+        (path / "exe").symlink_to(sys.executable)
+    assert engine_processes(tmp_path) == ["ibus-engine-che (PID 124)"]

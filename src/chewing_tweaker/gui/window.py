@@ -1,8 +1,9 @@
 """Desktop views for dictionary search, verified changes and backup history."""
 
 from functools import partial
+import logging
 
-from PySide6.QtCore import QObject, QRunnable, QSettings, QSize, Qt, QThreadPool, Signal, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRunnable, QSettings, QSize, Qt, QThreadPool, Signal, Slot
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView,
     QDialogButtonBox, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -286,7 +287,10 @@ class Window(QMainWindow):
                 self.pending = None
                 self.controls()
                 self.search()
-            QMessageBox.warning(self, self.t("Operation failed", "操作失敗"), error_text(self.lang, error))
+            message = error_text(self.lang, error)
+            logging.getLogger(__name__).warning("%s", message)
+            self.message.setText(message.splitlines()[0])
+            QMessageBox.warning(self, self.t("Operation failed", "操作失敗"), message)
         else:
             callback(value)
 
@@ -396,7 +400,7 @@ class Window(QMainWindow):
                 show_result(plan.before, t, prefix=t("Before · ", "變更前 · ")),
                 show_result(plan.after, t, prefix=t("After · ", "變更後 · ")),
             ])
-        if plan.current.data != plan.replacement.data or plan.current.mode != plan.replacement.mode:
+        if plan.changes_file:
             self.pending = plan
         else:
             description += "\n\n" + t("No change needed.", "無須變更。")
@@ -428,10 +432,11 @@ class Window(QMainWindow):
             self.search()
             self.update_health()
             self.controls()
-            QMessageBox.information(
-                self, t("Dictionary updated", "已更新辭典"),
-                f"{t('Reversal backup', '還原用備份')}\n{version}",
-            )
+            if version is None:
+                notice = t("No change needed.", "無須變更。")
+            else:
+                notice = f"{t('Reversal backup', '還原用備份')}\n{version}"
+            QMessageBox.information(self, "Chewing Tweaker", notice)
 
         self.work(partial(self.service.apply, plan), applied)
 
@@ -497,4 +502,9 @@ def launch(lang, path=None):
     app = QApplication([])
     window = Window(lang, path)
     window.show()
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        QThreadPool.globalInstance().waitForDone()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

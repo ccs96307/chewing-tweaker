@@ -77,3 +77,31 @@ def test_font_size_changes_live_and_is_saved(tmp_path, monkeypatch):
     finally:
         first.close()
         app.setFont(old_font)
+
+
+def test_gui_apply_writes_override_and_reports_success(lab, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    qt = pytest.importorskip("PySide6.QtWidgets")
+    from chewing_tweaker.gui.window import Window
+
+    app = qt.QApplication.instance() or qt.QApplication([])
+    window = Window("zh-TW", lab.env.user)
+    window.service = lab
+    notices = []
+    monkeypatch.setattr(qt.QMessageBox, "question", lambda *_, **__: qt.QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(qt.QMessageBox, "information", lambda *args: notices.append(args[-1]))
+    monkeypatch.setattr(qt.QMessageBox, "warning", lambda *args: pytest.fail(args[-1]))
+    try:
+        window.show_plan("", lab.prioritize("嗎", ("ㄇㄚ˙",)))
+        window.apply_button.click()
+        deadline = time.monotonic() + 10
+        while window.busy and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        assert not window.busy
+        assert window.pending is None
+        assert notices and "還原用備份" in notices[0]
+        assert lab.env.override.is_file()
+        assert lab.candidates(("ㄇㄚ˙",)).menu[0] == "嗎"
+    finally:
+        window.close()
